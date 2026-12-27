@@ -1,0 +1,41 @@
+name: Publish turnstile 2.0.0
+on:
+  push:
+    branches: ['release/publish-2.0.0']
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'softavis/turnstile' && github.event.created && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the tested master commit once
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo='softavis/turnstile'
+          sha='cf65e1029903b64f502b066a43c639558b7807ea'
+          tag='2.0.0'
+          test "$(gh api "repos/$repo/git/ref/heads/master" --jq .object.sha)" = "$sha"
+          test "$(gh api "repos/$repo/git/matching-refs/tags/$tag" --jq 'length')" = 0
+          gh release create "$tag" --repo "$repo" --target "$sha" --title "$tag" --notes-file - <<'NOTES'
+          ## Breaking changes
+
+          - TransportException and ResponseException no longer accept or retain a previous exception. Remove previous arguments and handle the typed exceptions directly.
+          - Client and factory failures are reported as TransportException. Status and response read failures are reported as ResponseException. HttpStatusException still exposes the HTTP status code.
+
+          ## Failure classification
+
+          Use failureCategory() and isOperationalFailure() to distinguish configuration and provider problems from rejected tokens. Only isAccepted() authorizes the operation. Unknown failures remain rejected.
+
+          ## Privacy and migration
+
+          The verifier redacts sensitive arguments and limits debug output. Review [the migration guide](https://github.com/softavis/turnstile/blob/2.0.0/README.md#upgrading-from-1x-to-20) before moving from 1.x. PHP 8.2 or newer is required.
+
+          [Full changelog](https://github.com/softavis/turnstile/compare/1.0.0...2.0.0)
+          NOTES
+          test "$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)" = "$sha"
