@@ -159,7 +159,7 @@ Symfony users can use [`softavis/turnstile-bundle`](https://github.com/softavis/
 composer require softavis/turnstile-bundle
 ```
 
-See the [bundle documentation](https://github.com/softavis/turnstile-bundle/blob/support/1.x/docs/index.md#credentials-and-configuration) for configuration.
+See the [bundle documentation](https://github.com/softavis/turnstile-bundle/blob/master/docs/index.md#configuration-reference) for configuration.
 
 ## Alternatives
 
