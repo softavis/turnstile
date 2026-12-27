@@ -127,7 +127,7 @@ A missing or empty local secret still throws `InvalidArgumentException` before s
 
 - Existing `TurnstileVerifier` implementations, constructor calls and acceptance checks continue to work. A rejected result stays a result. The new methods do not trigger another HTTP call or change `rejectionReasons()` or `errorCodes()`. Require `^1.1` when adopting these methods after release.
 - `HttpTurnstileVerifier` now omits the underlying exception from `TransportException` and `ResponseException`. Their `getPrevious()` returns `null` for verifier-generated failures. Inspect the exception class and `HttpStatusException::statusCode()` instead of traversing the chain. Callers explicitly constructing exceptions can still supply `previous` and are responsible for its safety.
-- Exceptions from request factories and clients are surfaced as `TransportException`. Exceptions reading the HTTP status or body and invalid JSON are surfaced as `ResponseException`. HTTP status failures retain their numeric status. This also sanitizes factory and read errors that could previously escape unwrapped.
+- Failures from request factories and clients, including PHP errors such as `TypeError`, are surfaced as `TransportException`. Failures reading the HTTP status or body and invalid JSON are surfaced as `ResponseException`. HTTP status failures retain their numeric status. This also sanitizes factory and read errors that could previously escape unwrapped.
 
 ## Token lifecycle and application security
 

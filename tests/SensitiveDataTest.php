@@ -39,23 +39,33 @@ final class SensitiveDataTest extends TestCase
         yield 'factory' => ['factory', TransportException::class];
         yield 'client' => ['client', TransportException::class];
         yield 'status read' => ['status', ResponseException::class];
+        yield 'invalid factory return type' => ['factory', TransportException::class, true];
+        yield 'client error' => ['client', TransportException::class, true];
+        yield 'status error' => ['status', ResponseException::class, true];
+        yield 'body error' => ['stream', ResponseException::class, true];
         yield 'HTTP 503' => ['http', HttpStatusException::class];
         yield 'body read' => ['stream', ResponseException::class];
         yield 'JSON decoding' => ['json', ResponseException::class];
     }
 
     #[DataProvider('failureSources')]
-    public function testVerifierDropsUnsafeTraces(string $source, string $expected): void
+    public function testVerifierDropsUnsafeTraces(string $source, string $expected, bool $error = false): void
     {
         $client = $this->createStub(ClientInterface::class);
         $factory = new HttpFactory();
         $streams = $factory;
-        $failure = new \RuntimeException('private-transport secret=private-secret&response=private-token');
+        $message = 'private-transport secret=private-secret&response=private-token';
+        $failure = $error ? new \Error($message) : new \RuntimeException($message);
         $response = new Response($source === 'http' ? 503 : 200, [], 'private-body');
 
         if ($source === 'factory') {
             $streams = $this->createStub(StreamFactoryInterface::class);
-            $streams->method('createStream')->willThrowException($failure);
+            if ($error) {
+                // Force a real TypeError while the encoded request is on the stack.
+                $streams->method('createStream')->willReturnCallback(static fn (string $body) => $body);
+            } else {
+                $streams->method('createStream')->willThrowException($failure);
+            }
         } elseif ($source === 'client') {
             $client->method('sendRequest')->willThrowException($failure);
         } elseif ($source === 'status') {

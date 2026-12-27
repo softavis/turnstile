@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Softavis\Turnstile;
 
 use InvalidArgumentException;
-use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\StreamFactoryInterface;
@@ -64,14 +63,14 @@ final readonly class HttpTurnstileVerifier implements TurnstileVerifier
                 ->withBody($this->streamFactory->createStream(http_build_query($fields, '', '&', PHP_QUERY_RFC1738)));
 
             $response = $this->httpClient->sendRequest($httpRequest);
-        } catch (ClientExceptionInterface | \Exception) {
+        } catch (\Throwable) {
             // PSR factories and clients may retain the encoded request in their exceptions.
             throw new TransportException();
         }
 
         try {
             $statusCode = $response->getStatusCode();
-        } catch (\Exception) {
+        } catch (\Throwable) {
             throw new ResponseException();
         }
 
@@ -81,7 +80,7 @@ final readonly class HttpTurnstileVerifier implements TurnstileVerifier
 
         try {
             $body = json_decode($response->getBody()->getContents(), false, 512, JSON_THROW_ON_ERROR);
-        } catch (\Exception) {
+        } catch (\Throwable) {
             // Even a JsonException trace can include the entire response body.
             throw new ResponseException();
         }
