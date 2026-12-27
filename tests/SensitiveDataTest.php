@@ -179,7 +179,7 @@ final class SensitiveDataTest extends TestCase
     {
         $factory = new HttpFactory();
         $client = $this->createStub(ClientInterface::class);
-        $failure = new class('private-detail') extends \RuntimeException implements \Psr\Http\Client\NetworkExceptionInterface {
+        $failure = new class ('private-detail') extends \RuntimeException implements \Psr\Http\Client\NetworkExceptionInterface {
             public function getRequest(): \Psr\Http\Message\RequestInterface
             {
                 return new \GuzzleHttp\Psr7\Request('POST', 'https://example.test');
