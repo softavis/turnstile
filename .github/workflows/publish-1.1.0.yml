@@ -1,0 +1,104 @@
+name: Publish turnstile 1.1.0
+on:
+  push:
+    branches: ['release/publish-1.1.0']
+permissions: {}
+jobs:
+  bundle:
+    if: github.repository == 'softavis/turnstile' && github.event.created && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.5']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: core
+          ref: e7e2ed4477294b94fa25dbcb6a34264122ce0f2e
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: softavis/turnstile-bundle
+          ref: 8b794dcb9f6a0d0199326bc5bfc01b94f700fc77
+          path: bundle
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a
+        with:
+          php-version: ${{ matrix.php }}
+          tools: composer:v2
+          coverage: none
+      - name: Test the released bundle against the candidate
+        working-directory: bundle
+        run: |
+          set -euo pipefail
+          composer config --json repositories.core '{"type":"path","url":"../core","options":{"versions":{"softavis/turnstile":"1.1.0"},"symlink":false}}'
+          composer update --prefer-dist --no-interaction --no-progress --no-plugins --no-scripts
+          composer show symfony/framework-bundle --no-ansi
+          php -r 'require "vendor/autoload.php"; exit(\Composer\InstalledVersions::getPrettyVersion("softavis/turnstile") === "1.1.0" ? 0 : 1);'
+          cmp ../core/src/HttpTurnstileVerifier.php vendor/softavis/turnstile/src/HttpTurnstileVerifier.php
+          composer test
+  publish:
+    needs: bundle
+    if: github.repository == 'softavis/turnstile' && github.event.created && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the tested 1.x commit once
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo='softavis/turnstile'
+          sha='e7e2ed4477294b94fa25dbcb6a34264122ce0f2e'
+          tag='1.1.0'
+          test "$(gh api "repos/$repo/git/ref/heads/support/1.x" --jq .object.sha)" = "$sha"
+          test "$(gh api "repos/$repo/git/matching-refs/tags/$tag" --jq 'length')" = 0
+          gh release create "$tag" --latest=false --repo "$repo" --target "$sha" --title "$tag" --notes-file - <<'NOTES'
+          This is a maintenance release for applications that depend on softavis/turnstile ^1.0, including the Symfony bundle. Version 2.0.0 remains the latest major release.
+
+          ## What changes
+
+          - Classify verification failures with failureCategory() and isOperationalFailure(). Only isAccepted() grants access.
+          - Redact sensitive arguments in library stack frames and limit debug output for verifier, request and result objects.
+          - Opt into stricter handling by passing `redactExceptions: true` to HttpTurnstileVerifier.
+
+          ## Compatibility
+
+          The default constructor behavior preserves the original PSR-18 and response exceptions through getPrevious(). These can still contain sensitive request or response data. Enable redaction to discard them, or use core 2.x for mandatory redaction. Avoid logging tokens and HTTP bodies in either mode.
+
+          [Upgrade guide](https://github.com/softavis/turnstile/blob/1.1.0/README.md#upgrading-from-10-to-11) · [Changelog](https://github.com/softavis/turnstile/compare/1.0.0...1.1.0)
+          NOTES
+          test "$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)" = "$sha"
+  verify-packagist:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    permissions: {}
+    steps:
+      - name: Confirm stable package versions and source commits on Packagist
+        shell: bash
+        run: |
+          set -euo pipefail
+          verify_package() {
+            local name="$1" version="$2" sha="$3"
+            for attempt in {1..28}
+            do
+              if curl --silent --show-error --fail --max-time 10 "https://repo.packagist.org/p2/softavis/$name.json" |
+                jq -e --arg package "softavis/$name" --arg version "$version" --arg sha "$sha" '.packages[$package][] | select(.version == $version and .source.reference == $sha)' >/dev/null
+              then
+                echo "Packagist verified softavis/$name $version $sha"
+                return 0
+              fi
+              sleep 10
+            done
+            return 1
+          }
+          verify_package turnstile 2.0.0 cf65e1029903b64f502b066a43c639558b7807ea
+          verify_package turnstile 1.1.0 e7e2ed4477294b94fa25dbcb6a34264122ce0f2e
