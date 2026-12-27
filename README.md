@@ -23,7 +23,7 @@ We want to reuse the same server-side Turnstile verification across projects and
 PHP 8.2 or later, the Filter and JSON extensions, and PSR-18/PSR-17 implementations are required. The library itself depends only on the PSR HTTP client and factory interfaces:
 
 ```sh
-composer require softavis/turnstile
+composer require softavis/turnstile:^2.0
 ```
 
 For example, install Guzzle as a PSR-18 client and Guzzle PSR-7 as the PSR-17 request and stream factory:
@@ -36,7 +36,7 @@ The package does not select or discover a transport implementation. Supply the c
 
 ## Usage
 
-The operational failure example requires the 1.1 API. For 1.0.0, keep the acceptance check and omit the `isOperationalFailure()` block.
+The example uses the new failure categories in 2.0. Only an accepted result permits the protected operation.
 
 ```php
 <?php
@@ -105,7 +105,7 @@ An empty/whitespace-only token or a token longer than Cloudflare's documented 2,
 
 Network/client failures, non-2xx HTTP status codes, and malformed responses throw typed exceptions under `Softavis\Turnstile\Exception\TurnstileException`: `TransportException`, `HttpStatusException`, and `ResponseException`. Invalid verifier configuration or request options throw `InvalidArgumentException`. Treat operational failures as inability to verify, not as acceptance.
 
-### Failure classification in 1.1
+### Failure classification in 2.0
 
 `VerificationResult::failureCategory(): ?FailureCategory` returns a string-backed `Softavis\Turnstile\FailureCategory` or `null` on acceptance. Use `isAccepted()` as the only authorization gate. `isOperationalFailure(): bool` identifies **known** operational causes. It also returns false for unknown failures, so a false value alone cannot authorize a request.
 
@@ -123,10 +123,10 @@ For rejected results, the first matching row wins regardless of code order or du
 
 A missing or empty local secret still throws `InvalidArgumentException` before sending a request. The secret codes above describe a well-formed negative response from Cloudflare. See the [Siteverify error reference](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/#error-codes-reference).
 
-### Migrating from 1.0.0
+### Upgrading from 1.x to 2.0
 
-- Existing `TurnstileVerifier` implementations, constructor calls and acceptance checks continue to work. A rejected result stays a result. The new methods do not trigger another HTTP call or change `rejectionReasons()` or `errorCodes()`. Require `^1.1` when adopting these methods after release.
-- `HttpTurnstileVerifier` now omits the underlying exception from `TransportException` and `ResponseException`. Their `getPrevious()` returns `null` for verifier-generated failures. Inspect the exception class and `HttpStatusException::statusCode()` instead of traversing the chain. Callers explicitly constructing exceptions can still supply `previous` and are responsible for its safety.
+- Change your Composer constraint to `^2.0` once your integrations support this major version. The `TurnstileVerifier` interface and `isAccepted()` keep their existing behavior. The new methods do not send another HTTP request or change `rejectionReasons()` or `errorCodes()`.
+- `HttpTurnstileVerifier` now omits the underlying exception from `TransportException` and `ResponseException`. Their `getPrevious()` returns `null` for verifier-generated failures. Inspect the exception class and `HttpStatusException::statusCode()` instead of traversing the chain. Both exception constructors now take zero arguments. Remove any `previous` arguments in custom verifiers and tests. Code that distinguished PSR-18 network and request errors via the previous exception must handle `TransportException` directly.
 - Failures from request factories and clients, including PHP errors such as `TypeError`, are surfaced as `TransportException`. Failures reading the HTTP status or body and invalid JSON are surfaced as `ResponseException`. HTTP status failures retain their numeric status. This also sanitizes factory and read errors that could previously escape unwrapped.
 
 ## Token lifecycle and application security
@@ -146,6 +146,8 @@ Use matching dummy sitekeys and secrets only in isolated tests. Production secre
 See Cloudflare's [server-side validation guide](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/) and [testing documentation](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) for current details.
 
 ## Symfony integration
+
+Check the core constraint of your bundle version before upgrading. Bundle releases requiring `^1.0` stay on core 1.x.
 
 Symfony users can use [`softavis/turnstile-bundle`](https://github.com/softavis/turnstile-bundle) ([Packagist](https://packagist.org/packages/softavis/turnstile-bundle)) for Forms, Twig, and opt-in password-login protection. This package remains the framework-independent verification core.
 
