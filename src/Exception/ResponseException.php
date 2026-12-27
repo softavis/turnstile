@@ -6,8 +6,8 @@ namespace Softavis\Turnstile\Exception;
 
 final class ResponseException extends TurnstileException
 {
-    public function __construct(?\Throwable $previous = null)
+    public function __construct()
     {
-        parent::__construct('Turnstile returned a malformed verification response.', 0, $previous);
+        parent::__construct('Turnstile returned a malformed verification response.');
     }
 }

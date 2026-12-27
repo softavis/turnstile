@@ -6,8 +6,8 @@ namespace Softavis\Turnstile\Exception;
 
 final class TransportException extends TurnstileException
 {
-    public function __construct(?\Throwable $previous = null)
+    public function __construct()
     {
-        parent::__construct('The Turnstile verification request could not be completed.', 0, $previous);
+        parent::__construct('The Turnstile verification request could not be completed.');
     }
 }

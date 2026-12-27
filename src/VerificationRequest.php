@@ -19,11 +19,11 @@ final readonly class VerificationRequest
      * @param array<array-key, mixed>|null $expectedHostnames Null disables hostname checking.
      */
     public function __construct(
-        public string $response,
-        public ?string $remoteIp = null,
-        public ?string $idempotencyKey = null,
-        public ?string $expectedAction = null,
-        ?array $expectedHostnames = null,
+        #[\SensitiveParameter] public string $response,
+        #[\SensitiveParameter] public ?string $remoteIp = null,
+        #[\SensitiveParameter] public ?string $idempotencyKey = null,
+        #[\SensitiveParameter] public ?string $expectedAction = null,
+        #[\SensitiveParameter] ?array $expectedHostnames = null,
     ) {
         if ($remoteIp !== null && filter_var($remoteIp, FILTER_VALIDATE_IP) === false) {
             throw new InvalidArgumentException('The remote IP must be a valid IP address when supplied.');
@@ -52,5 +52,11 @@ final readonly class VerificationRequest
         }
 
         $this->expectedHostnames = $expectedHostnames;
+    }
+
+    /** @return array{} */
+    public function __debugInfo(): array
+    {
+        return [];
     }
 }

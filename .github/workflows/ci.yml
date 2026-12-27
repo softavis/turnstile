@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Tests (PHP ${{ matrix.php }})
@@ -14,10 +17,10 @@ jobs:
         php: ['8.2', '8.3', '8.4', '8.5']
     steps:
       - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: ${{ matrix.php }}
-          coverage: none
+          coverage: ${{ matrix.php == '8.5' && 'pcov' || 'none' }}
       - uses: actions/cache@v4
         with:
           path: ~/.composer/cache/files
@@ -25,16 +28,21 @@ jobs:
           restore-keys: composer-${{ runner.os }}-${{ matrix.php }}-
       - run: composer install --no-interaction --prefer-dist
       - run: composer test
+        if: matrix.php != '8.5'
+      - run: composer test -- --coverage-text
+        if: matrix.php == '8.5'
 
   quality:
-    name: Static analysis and style
+    name: Dependency audit, static analysis and style
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: '8.2'
           coverage: none
       - run: composer install --no-interaction --prefer-dist
+      - run: composer validate --strict
+      - run: composer audit
       - run: composer analyse
       - run: composer style
