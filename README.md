@@ -36,6 +36,8 @@ The package does not select or discover a transport implementation. Supply the c
 
 ## Usage
 
+The operational failure example requires the 1.1 API. For 1.0.0, keep the acceptance check and omit the `isOperationalFailure()` block.
+
 ```php
 <?php
 
@@ -66,21 +68,25 @@ try {
         expectedHostnames: ['www.example.com', 'example.com'],
     ));
 
-    if (!$result->isAccepted()) {
-        // Reject the form submission. Refresh/reissue the challenge before a retry.
-        foreach ($result->errorCodes() as $errorCode) {
-            // Handle Cloudflare error codes without assuming the list is exhaustive.
-        }
+    if ($result->isOperationalFailure()) {
+        // Record only a bounded category for diagnostics, never the submitted token.
+        $category = $result->failureCategory();
+        http_response_code(503);
+        return;
+    }
 
-        foreach ($result->rejectionReasons() as $reason) {
-            // Local reasons are RejectionReason enum cases, separate from Cloudflare codes.
-        }
-    } else {
-        // Continue processing the submission.
+    if (!$result->isAccepted()) {
+        // Reject the submission, including failures with an unknown cause.
+        http_response_code(422);
+        return;
     }
 } catch (TurnstileException $exception) {
-    // Verification could not be completed reliably; handle as an operational failure.
+    // Reply with a generic unavailable message. Never replay the token.
+    http_response_code(503);
+    return;
 }
+
+// Only an accepted result reaches the protected operation.
 ```
 
 `TurnstileVerifier` is the small interface intended for consumers such as the Symfony bundle. `HttpTurnstileVerifier` posts once to Cloudflare's HTTPS Siteverify endpoint. `VerificationResult::isAccepted()` is the acceptance check; the result also exposes Cloudflare error codes and available `hostname`, `action`, `challengeTimestamp`, and `cdata` metadata.
@@ -99,7 +105,29 @@ An empty/whitespace-only token or a token longer than Cloudflare's documented 2,
 
 Network/client failures, non-2xx HTTP status codes, and malformed responses throw typed exceptions under `Softavis\Turnstile\Exception\TurnstileException`: `TransportException`, `HttpStatusException`, and `ResponseException`. Invalid verifier configuration or request options throw `InvalidArgumentException`. Treat operational failures as inability to verify, not as acceptance.
 
-The library does not log and its generated exception messages do not include the secret, token, request body, or raw response body. An underlying transport exception retained as the previous exception may contain sensitive request details. Application logging should redact secrets, tokens, and other sensitive data, including details retained by transport exceptions.
+### Failure classification in 1.1
+
+`VerificationResult::failureCategory(): ?FailureCategory` returns a string-backed `Softavis\Turnstile\FailureCategory` or `null` on acceptance. Use `isAccepted()` as the only authorization gate. `isOperationalFailure(): bool` identifies **known** operational causes. It also returns false for unknown failures, so a false value alone cannot authorize a request.
+
+For rejected results, the first matching row wins regardless of code order or duplicates.
+
+| Priority | Category and backing value | Evidence | Operational |
+| --- | --- | --- | --- |
+| 1 | `ConfigurationError` / `configuration_error` | `missing-input-secret`, `invalid-input-secret` or `bad-request` | Yes |
+| 2 | `ProviderError` / `provider_error` | `internal-error` | Yes |
+| 3 | `Unknown` / `unknown` | Any unrecognized code, even alongside a token error | No |
+| 4 | `TokenRejected` / `token_rejected` | `missing-input-response`, `invalid-input-response`, `timeout-or-duplicate` or local `InvalidToken`, `ActionMismatch`, `HostnameMismatch` | No |
+| 5 | `Unknown` / `unknown` | No specific cause, including `CloudflareRejected` alone with missing or empty codes | No |
+
+`bad-request` indicates a malformed Siteverify request. Check the integration and its parameters. For `ConfigurationError` investigate the request or credentials before asking users to try again. For `ProviderError` offer a later attempt with a fresh token. For `Unknown` deny the operation and monitor the category. For example, `['timeout-or-duplicate', 'internal-error']` yields `ProviderError`. The original codes stay in their original order in `errorCodes()`, including duplicate and future values.
+
+A missing or empty local secret still throws `InvalidArgumentException` before sending a request. The secret codes above describe a well-formed negative response from Cloudflare. See the [Siteverify error reference](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/#error-codes-reference).
+
+### Migrating from 1.0.0
+
+- Existing `TurnstileVerifier` implementations, constructor calls and acceptance checks continue to work. A rejected result stays a result. The new methods do not trigger another HTTP call or change `rejectionReasons()` or `errorCodes()`. Require `^1.1` when adopting these methods after release.
+- `HttpTurnstileVerifier` now omits the underlying exception from `TransportException` and `ResponseException`. Their `getPrevious()` returns `null` for verifier-generated failures. Inspect the exception class and `HttpStatusException::statusCode()` instead of traversing the chain. Callers explicitly constructing exceptions can still supply `previous` and are responsible for its safety.
+- Exceptions from request factories and clients are surfaced as `TransportException`. Exceptions reading the HTTP status or body and invalid JSON are surfaced as `ResponseException`. HTTP status failures retain their numeric status. This also sanitizes factory and read errors that could previously escape unwrapped.
 
 ## Token lifecycle and application security
 
@@ -107,11 +135,13 @@ Turnstile tokens are single-use and expire after 300 seconds (five minutes). Aft
 
 Pass the secret and token explicitly from application configuration and form handling. The library does not read environment variables, globals, framework requests, or forwarding headers. Only supply `remoteIp` when your application has a trustworthy client IP; the library does not infer one.
 
+The library does not log. It uses `#[SensitiveParameter]` on sensitive inputs and limits `var_dump` and `print_r` output for verifier, request and result objects. These protections do not hide public properties from direct access, serialization, `var_export`, custom dumpers or caller frames. Keep `zend.exception_ignore_args=On` in production. Disable HTTP body logging and redact tokens, secrets, IP addresses, metadata and raw provider data in application logs and monitoring.
+
 Turnstile does not replace CSRF protection, rate limiting, or other application security controls.
 
 ### Cloudflare test credentials
 
-Cloudflare provides test credentials that always pass or always fail validation. For example, its documented always-pass pair is sitekey `1x00000000000000000000AA` and secret `1x0000000000000000000000000000000AA`; these are for testing and must not be used in production. Test validation returns fixed metadata (`hostname: localhost`, `action: test`, and `cdata: test-data`), so these credentials cannot exercise your production hostname/action expectations. Use appropriately configured non-test keys in a controlled environment to verify those policies.
+Use matching dummy sitekeys and secrets only in isolated tests. Production secrets reject dummy tokens. Dummy widgets can run on `localhost`, but the [documented successful test response](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) always reports `hostname: example.com` and omits both `action` and `cdata`. The corresponding accessors return `null`. A configured action or an allowlist excluding `example.com` will reject even an always-pass test response. Use synthetic PSR-18 responses to exercise your actual metadata policies without weakening production checks.
 
 See Cloudflare's [server-side validation guide](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/) and [testing documentation](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) for current details.
 
