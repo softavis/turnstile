@@ -21,6 +21,12 @@ final readonly class VerificationResult
     ) {
     }
 
+    /** @return array{accepted: bool} */
+    public function __debugInfo(): array
+    {
+        return ['accepted' => $this->accepted];
+    }
+
     public function isAccepted(): bool
     {
         return $this->accepted;

@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Softavis\Turnstile;
 
 use InvalidArgumentException;
-use JsonException;
-use RuntimeException;
 use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestFactoryInterface;
@@ -21,17 +19,23 @@ final readonly class HttpTurnstileVerifier implements TurnstileVerifier
     private const MAX_TOKEN_LENGTH = 2048;
 
     public function __construct(
-        private string $secret,
-        private ClientInterface $httpClient,
-        private RequestFactoryInterface $requestFactory,
-        private StreamFactoryInterface $streamFactory,
+        #[\SensitiveParameter] private string $secret,
+        #[\SensitiveParameter] private ClientInterface $httpClient,
+        #[\SensitiveParameter] private RequestFactoryInterface $requestFactory,
+        #[\SensitiveParameter] private StreamFactoryInterface $streamFactory,
     ) {
         if (trim($this->secret) === '') {
             throw new InvalidArgumentException('The Turnstile secret must not be empty.');
         }
     }
 
-    public function verify(VerificationRequest $request): VerificationResult
+    /** @return array{} */
+    public function __debugInfo(): array
+    {
+        return [];
+    }
+
+    public function verify(#[\SensitiveParameter] VerificationRequest $request): VerificationResult
     {
         if (trim($request->response) === '' || strlen($request->response) > self::MAX_TOKEN_LENGTH) {
             return new VerificationResult(
@@ -53,28 +57,33 @@ final readonly class HttpTurnstileVerifier implements TurnstileVerifier
             $fields['idempotency_key'] = $request->idempotencyKey;
         }
 
-        $httpRequest = $this->requestFactory
-            ->createRequest('POST', self::ENDPOINT)
-            ->withHeader('Content-Type', 'application/x-www-form-urlencoded')
-            ->withBody($this->streamFactory->createStream(http_build_query($fields, '', '&', PHP_QUERY_RFC1738)));
-
         try {
+            $httpRequest = $this->requestFactory
+                ->createRequest('POST', self::ENDPOINT)
+                ->withHeader('Content-Type', 'application/x-www-form-urlencoded')
+                ->withBody($this->streamFactory->createStream(http_build_query($fields, '', '&', PHP_QUERY_RFC1738)));
+
             $response = $this->httpClient->sendRequest($httpRequest);
-        } catch (ClientExceptionInterface $exception) {
-            throw new TransportException($exception);
+        } catch (ClientExceptionInterface | \Exception) {
+            // PSR factories and clients may retain the encoded request in their exceptions.
+            throw new TransportException();
         }
 
-        $statusCode = $response->getStatusCode();
+        try {
+            $statusCode = $response->getStatusCode();
+        } catch (\Exception) {
+            throw new ResponseException();
+        }
+
         if ($statusCode < 200 || $statusCode >= 300) {
             throw new HttpStatusException($statusCode);
         }
 
         try {
             $body = json_decode($response->getBody()->getContents(), false, 512, JSON_THROW_ON_ERROR);
-        } catch (JsonException $exception) {
-            throw new ResponseException($exception);
-        } catch (RuntimeException $exception) {
-            throw new ResponseException($exception);
+        } catch (\Exception) {
+            // Even a JsonException trace can include the entire response body.
+            throw new ResponseException();
         }
 
         if (!is_object($body) || !property_exists($body, 'success') || !is_bool($body->success)) {
