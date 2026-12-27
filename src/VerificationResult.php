@@ -11,13 +11,13 @@ final readonly class VerificationResult
      * @param list<RejectionReason> $rejectionReasons
      */
     public function __construct(
-        private bool $accepted,
-        private array $errorCodes = [],
-        private array $rejectionReasons = [],
-        private ?string $hostname = null,
-        private ?string $action = null,
-        private ?string $challengeTimestamp = null,
-        private ?string $cdata = null,
+        #[\SensitiveParameter] private bool $accepted,
+        #[\SensitiveParameter] private array $errorCodes = [],
+        #[\SensitiveParameter] private array $rejectionReasons = [],
+        #[\SensitiveParameter] private ?string $hostname = null,
+        #[\SensitiveParameter] private ?string $action = null,
+        #[\SensitiveParameter] private ?string $challengeTimestamp = null,
+        #[\SensitiveParameter] private ?string $cdata = null,
     ) {
     }
 

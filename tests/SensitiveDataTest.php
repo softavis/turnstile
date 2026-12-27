@@ -133,10 +133,31 @@ final class SensitiveDataTest extends TestCase
         self::assertStringNotContainsString('192.0.2.1', $output);
     }
 
-    public function testExplicitExceptionChainingRemainsAvailableToCallers(): void
+    public function testResultTypeErrorRedactsProviderMetadata(): void
     {
-        $previous = new \RuntimeException('Application error');
-        self::assertSame($previous, (new TransportException($previous))->getPrevious());
-        self::assertSame($previous, (new ResponseException($previous))->getPrevious());
+        try {
+            new VerificationResult(
+                'invalid',
+                ['private-code'],
+                [],
+                'private-host',
+                'private-action',
+                'private-time',
+                'private-data',
+            );
+            self::fail('Expected an invalid acceptance flag.');
+        } catch (\TypeError $e) {
+            self::assertCount(7, $e->getTrace()[0]['args']);
+            self::assertContainsOnlyInstancesOf(\SensitiveParameterValue::class, $e->getTrace()[0]['args']);
+            self::assertStringNotContainsString('private-', print_r($e, true));
+        }
+    }
+
+    public function testDiagnosticExceptionsDoNotAcceptPreviousExceptions(): void
+    {
+        foreach ([TransportException::class, ResponseException::class] as $class) {
+            self::assertSame(0, (new \ReflectionMethod($class, '__construct'))->getNumberOfParameters());
+            self::assertNull((new $class())->getPrevious());
+        }
     }
 }
