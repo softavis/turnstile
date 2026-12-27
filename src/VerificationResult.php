@@ -21,9 +21,54 @@ final readonly class VerificationResult
     ) {
     }
 
+    /** @return array{accepted: bool} */
+    public function __debugInfo(): array
+    {
+        return ['accepted' => $this->accepted];
+    }
+
     public function isAccepted(): bool
     {
         return $this->accepted;
+    }
+
+    public function failureCategory(): ?FailureCategory
+    {
+        if ($this->accepted) {
+            return null;
+        }
+
+        if (array_intersect($this->errorCodes, ['missing-input-secret', 'invalid-input-secret', 'bad-request'])) {
+            return FailureCategory::ConfigurationError;
+        }
+
+        if (in_array('internal-error', $this->errorCodes, true)) {
+            return FailureCategory::ProviderError;
+        }
+
+        $tokenCodes = ['missing-input-response', 'invalid-input-response', 'timeout-or-duplicate'];
+        if (array_diff($this->errorCodes, $tokenCodes)) {
+            return FailureCategory::Unknown;
+        }
+
+        // CloudflareRejected alone says nothing about the cause.
+        if ($this->errorCodes !== []
+            || in_array(RejectionReason::InvalidToken, $this->rejectionReasons, true)
+            || in_array(RejectionReason::ActionMismatch, $this->rejectionReasons, true)
+            || in_array(RejectionReason::HostnameMismatch, $this->rejectionReasons, true)
+        ) {
+            return FailureCategory::TokenRejected;
+        }
+
+        return FailureCategory::Unknown;
+    }
+
+    public function isOperationalFailure(): bool
+    {
+        return match ($this->failureCategory()) {
+            FailureCategory::ConfigurationError, FailureCategory::ProviderError => true,
+            default => false,
+        };
     }
 
     /**

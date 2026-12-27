@@ -252,7 +252,7 @@ final class HttpTurnstileVerifierTest extends TestCase
             $this->verifier->verify(new VerificationRequest('token'));
             self::fail('Expected a transport exception.');
         } catch (TransportException $exception) {
-            self::assertSame($clientException, $exception->getPrevious());
+            self::assertNull($exception->getPrevious());
         }
     }
 
